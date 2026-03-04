@@ -1,40 +1,41 @@
 # ===================================================
-# 🐌 CHALLENGE B — Pipeline CI/CD CHƯA TỐI ƯU
+# ⚡ CHALLENGE B — PIPELINE CI/CD ĐÃ TỐI ƯU
 # ===================================================
-# Pipeline này chạy nhưng RẤT CHẬM (~5 phút)
-# Nhiệm vụ: Tối ưu để chạy nhanh hơn!
+# Pipeline tối ưu: 1 job, cache Docker layers, build-push-action
 # ===================================================
 
-name: Build & Deploy (UNOPTIMIZED VERSION)
+name: Build & Deploy (OPTIMIZED VERSION)
 
 on:
   push:
     branches: [ main ]
 
 jobs:
-  # Job 1: Test riêng
-  test:
+  # Job duy nhất: Test + Build + Push (song song hóa tối đa)
+  test-build-deploy:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Install dependencies
-        run: npm install
-      - name: Run tests
-        run: npm test
-
-  # Job 2: Build Docker image riêng (phải đợi test xong)
-  build:
-    runs-on: ubuntu-latest
-    needs: test
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      # Test trước (nhanh, fail fast)
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'  # Cache npm dependencies
+      
+      - name: Install dependencies
+        run: npm ci  # Dùng npm ci thay vì npm install
+      
+      - name: Run tests
+        run: npm test
+
+      # Build & Push Docker image (với cache)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -43,8 +44,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Docker image
-        run: docker build -t ghcr.io/${{ github.repository }}:latest .
+      - name: Build and Push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha  # Cache từ GitHub Actions
+          cache-to: type=gha,mode=max  # Lưu cache tối đa
 
-      - name: Push Docker image
-        run: docker push ghcr.io/${{ github.repository }}:latest
